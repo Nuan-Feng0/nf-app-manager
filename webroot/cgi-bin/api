@@ -1,0 +1,236 @@
+#!/system/bin/sh
+# webroot/cgi-bin/api — 应用管理模块的唯一后端
+#   浏览器：busybox httpd 的 CGI（自带 HTTP 头，校验一次性口令 t）
+#   KernelSU / APatch / KsuWebUI：页面用 ksu.exec 调 `cgi-bin/api --plain`，不打印头、不校验口令
+# 模块 id 固定为 appmgr；$0 在 busybox httpd 下不可靠，路径写死（可用 APP_* 覆盖，测试用）
+BASE=${APP_BASE:-/data/adb/modules/appmgr}
+WWW=$BASE/webroot
+RUN=${APP_RUN:-/data/local/tmp/appmgr}
+DATA=${APP_DATA:-/data/adb/appmgr}
+CHANGED=${APP_CHANGED:-/data/adb/appmgr-changed}
+ENGINE=$BASE/appmgr.sh
+MANAGERS="com.topjohnwu.magisk me.weishu.kernelsu me.bmax.apatch"
+
+umask 077
+mkdir -p "$RUN" "$DATA" 2>/dev/null
+chmod 700 "$RUN" "$DATA" 2>/dev/null
+
+QS="$QUERY_STRING"
+[ -z "$QS" ] && QS="$2"
+want_plain=0
+[ "$1" = "--plain" ] && want_plain=1
+
+param() { printf '%s\n' "$QS" | tr '&' '\n' | grep "^$1=" | head -1 | cut -d= -f2-; }
+
+if [ "$want_plain" != "1" ]; then
+  # 浏览器通道：一次性口令（action.sh 生成，写在 $RUN/token 600）。没生成口令时不做校验。
+  TK=$(cat "$RUN/token" 2>/dev/null)
+  if [ -n "$TK" ] && [ "$(param t)" != "$TK" ]; then
+    printf 'Status: 403 Forbidden\r\nContent-Type: text/plain; charset=UTF-8\r\nCache-Control: no-store\r\n\r\nERR forbidden'
+    exit 0
+  fi
+  printf 'Content-Type: text/plain; charset=UTF-8\r\n'
+  printf 'Cache-Control: no-store\r\n\r\n'
+fi
+
+date +%s > "$RUN/.last" 2>/dev/null
+act=$(param act)
+
+bump_cache() { rm -f "$RUN/cache.stamp" 2>/dev/null; }
+
+case "$act" in
+  list)
+    scope=$(param scope); [ -z "$scope" ] && scope=user
+    case "$scope" in
+      system|risk|critical) sh "$ENGINE" list-sys "$scope" ;;
+      *) sh "$ENGINE" list ;;
+    esac
+    ;;
+
+  state)
+    pkg=$(param pkg)
+    case "$pkg" in ''|*[!A-Za-z0-9._]*) echo "ERR bad package"; exit 0 ;; esac
+    sh "$ENGINE" state "$pkg"
+    ;;
+
+  icons)
+    # 应用图标缓存：webroot/icons/<pkg>.png（app_process + bin/AppIcon.dex 取系统真实图标，缺哪个补哪个）
+    # 输出：已就绪的图标包名列表（每行一个包名，不带 .png）；页面只显示系统图标，取不到时留空占位
+    # 取不到图标的包记到 $RUN/icons.fail，之后不再重复试（页面点刷新带 recheck=1 时清空重试）
+    ICONS=$WWW/icons
+    ICON_DEX=$BASE/bin/AppIcon.dex
+    BAD=$RUN/icons.fail
+    mkdir -p "$ICONS" 2>/dev/null
+    chmod 755 "$ICONS" 2>/dev/null
+    [ "$(param recheck)" = "1" ] && rm -f "$BAD"
+    if [ -f "$ICON_DEX" ]; then
+      READY=$RUN/icons.ready
+      ls "$ICONS" 2>/dev/null > "$READY"
+      need=$(pm list packages 2>/dev/null | sed 's/^package://' | awk -v ready="$READY" -v bad="$BAD" '
+        BEGIN {
+          while ((getline l < ready) > 0) { sub(/\.png$/, "", l); R[l] = 1 }
+          while ((getline l < bad) > 0) { B[l] = 1 }
+        }
+        NF && !($0 in R) && !($0 in B) { printf "%s ", $0 }')
+      rm -f "$READY"
+      if [ -n "$need" ]; then
+        OUT=$RUN/icons.out
+        APP=$(command -v app_process 2>/dev/null)
+        [ -n "$APP" ] || APP=/system/bin/app_process
+        # shellcheck disable=SC2086
+        "$APP" -Djava.class.path="$ICON_DEX" /system/bin com.nf.appmgr.AppIcon "$ICONS" $need > "$OUT" 2>/dev/null
+        chmod 644 "$ICONS"/*.png 2>/dev/null
+        sed -n 's/^ERR \([A-Za-z0-9._][A-Za-z0-9._]*\) .*/\1/p' "$OUT" >> "$BAD"
+        rm -f "$OUT"
+      fi
+    fi
+    ls "$ICONS" 2>/dev/null | sed -n 's/\.png$//p'
+    ;;
+
+  labels)
+    # 系统应用名缓存：/data/adb/appmgr/labels.tsv（app_process + bin/AppLabel.dex 调 PackageManager 读取）
+    # 页面只显示系统 label；取不到的系统包由页面显示原始包名
+    LABELS=$DATA/labels.tsv
+    LABEL_DEX=$BASE/bin/AppLabel.dex
+    [ "$(param recheck)" = "1" ] && rm -f "$LABELS" 2>/dev/null
+    need=0
+    if [ ! -s "$LABELS" ]; then
+      need=1
+    else
+      pm list packages 2>/dev/null | sed 's/^package://' | sort -u > "$RUN/labels.pkgs" 2>/dev/null
+      cut -f1 "$LABELS" 2>/dev/null | sort -u > "$RUN/labels.have" 2>/dev/null
+      if [ ! -s "$RUN/labels.have" ]; then
+        need=1
+      elif [ -s "$RUN/labels.pkgs" ]; then
+        miss=$(awk -F'\t' 'NR==FNR{h[$1]=1; next} !($1 in h){print $1; exit}' "$RUN/labels.have" "$RUN/labels.pkgs" 2>/dev/null)
+        [ -n "$miss" ] && need=1
+      fi
+    fi
+    if [ "$need" = "1" ] && [ -f "$LABEL_DEX" ]; then
+      mkdir -p "$DATA" 2>/dev/null
+      chmod 700 "$DATA" 2>/dev/null
+      APP=$(command -v app_process 2>/dev/null)
+      [ -n "$APP" ] || APP=/system/bin/app_process
+      "$APP" -Djava.class.path="$LABEL_DEX" /system/bin com.nf.appmgr.AppLabel "$LABELS" > "$RUN/labels.run" 2>/dev/null
+      [ -s "$LABELS" ] && chmod 600 "$LABELS" 2>/dev/null
+      rm -f "$RUN/labels.run" 2>/dev/null
+    fi
+    rm -f "$RUN/labels.pkgs" "$RUN/labels.have" 2>/dev/null
+    cat "$LABELS" 2>/dev/null
+    ;;
+
+  desc)
+    cat "$WWW/说明.txt" 2>/dev/null
+    ;;
+
+  changed)
+    # 只读：本模块改过、还没还原的项（导出名单用，只导出改过的项，不再导出系统原本就有的限制）
+    cat "$CHANGED" 2>/dev/null
+    ;;
+
+  log)
+    # 操作日志最近 200 条（超过约 200 KB 引擎会自动截断只留后 100 KB）
+    [ -s "$DATA/appmgr.log" ] && tail -n 200 "$DATA/appmgr.log" 2>/dev/null
+    ;;
+
+  clearlog)
+    : > "$DATA/appmgr.log" 2>/dev/null
+    echo "ok"
+    ;;
+
+  riskstate)
+    # 解锁永久生效：/data/adb/appmgr/risk.unlock 内容为 1 即已解锁，否则 0（旧的过期时间戳文件按未解锁处理）
+    [ "$(cat "$DATA/risk.unlock" 2>/dev/null)" = "1" ] && echo "1" || echo "0"
+    ;;
+
+  unlockrisk)
+    mkdir -p "$DATA" 2>/dev/null
+    printf '1\n' > "$DATA/risk.unlock" 2>/dev/null
+    chmod 600 "$DATA/risk.unlock" 2>/dev/null
+    rm -f "$RUN/risk.unlock" 2>/dev/null
+    sh "$ENGINE" logmsg "解锁高危控制（永久有效）" >/dev/null 2>&1
+    echo "ok"
+    ;;
+
+  lockrisk)
+    rm -f "$DATA/risk.unlock" "$RUN/risk.unlock" 2>/dev/null
+    sh "$ENGINE" logmsg "锁定高危控制" >/dev/null 2>&1
+    echo "ok"
+    ;;
+
+  freezemode)
+    sh "$ENGINE" getfreezemode
+    ;;
+
+  setfreezemode)
+    mode=$(param mode)
+    case "$mode" in disable|hide|suspend) ;; *) echo "ERR bad freeze mode"; exit 0 ;; esac
+    sh "$ENGINE" freezemode "$mode"
+    bump_cache
+    ;;
+
+  a11ywarn)
+    # 冻结期间用户自己改过无障碍设置，还原被跳过时留了标记，页面提示人工确认
+    [ -s "$DATA/a11y.manual" ] && echo "1" || echo "0"
+    ;;
+
+  a11yok)
+    rm -f "$DATA/a11y.manual" 2>/dev/null
+    echo "ok"
+    ;;
+
+  a11ysettings)
+    am start -a android.settings.ACCESSIBILITY_SETTINGS >/dev/null 2>&1
+    echo "ok"
+    ;;
+
+  ping)
+    echo ok
+    ;;
+
+  bye)
+    touch "$RUN/.bye"
+    echo "bye"
+    ;;
+
+  reset)
+    scope=$(param scope); [ -z "$scope" ] && scope=user
+    case "$scope" in
+      user|system|risk|critical|all) ;;
+      *) echo "ERR bad scope"; exit 0 ;;
+    esac
+    sh "$ENGINE" reset "$scope"
+    bump_cache
+    ;;
+
+  op)
+    pkg=$(param pkg); action=$(param action); value=$(param value)
+    case "$pkg" in ''|*[!A-Za-z0-9._]*) echo "ERR bad package"; exit 0 ;; esac
+    if [ "$action" = "reset" ]; then
+      sh "$ENGINE" reset-one "$pkg"
+      bump_cache
+      exit 0
+    fi
+    # 管理器本身不能冻结，否则模块入口就没了
+    case "$pkg" in
+      com.topjohnwu.magisk|me.weishu.kernelsu|me.bmax.apatch)
+        if [ "$action" = "freeze" ]; then
+          echo "ERR 管理器不可冻结（否则没有模块入口）"
+          exit 0
+        fi ;;
+    esac
+    case "$action" in
+      boot|freeze) [ "$value" = "1" ] && v=on || v=off ;;
+      bg)          [ "$value" = "1" ] && v=allow || v=restrict ;;
+      bucket)      case "$value" in 5|10|20|30|40|45|50) v=$value ;; *) echo "ERR bad value"; exit 0 ;; esac ;;
+      wl)          [ "$value" = "1" ] && v=on || v=off ;;
+      *)           echo "ERR bad action"; exit 0 ;;
+    esac
+    sh "$ENGINE" "$action" "$pkg" "$v"
+    bump_cache
+    ;;
+
+  *)
+    echo "ERR unknown act"
+    ;;
+esac

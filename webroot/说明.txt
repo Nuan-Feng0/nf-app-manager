@@ -1,0 +1,151 @@
+android	系统框架核心	冻结会导致系统无法开机
+com.android.phone	通话/移动网络核心	冻结后无法打电话、上网
+com.android.providers.settings	系统设置存储	冻结后系统设置全部失效，可能无法开机
+com.android.providers.telephony	运营商/短信数据	冻结后电话/短信异常
+com.android.server.telecom	通话管理服务	冻结后无法接打电话
+com.android.settings	系统设置应用	冻结后无法打开系统设置
+com.android.shell	系统 shell	冻结后 adb/su 相关功能异常
+com.android.systemui	状态栏/通知/手势	冻结后状态栏消失/界面黑屏
+com.android.permissioncontroller	权限管理	冻结后应用授权弹窗失效
+com.android.packageinstaller	应用安装器	冻结后无法安装应用
+com.android.intentresolver	打开方式/分享选择器	冻结后「打开方式」选择异常
+com.android.se	安全元件服务	冻结后 NFC 安全支付异常
+com.android.keychain	证书/凭据存储	冻结后 WiFi/应用凭据失效
+com.android.sdksandbox	SDK 沙箱	冻结后部分应用运行异常
+com.android.networkstack	网络协议栈	冻结后 WiFi/数据无法联网
+com.android.connectivity.resources	网络资源	冻结后网络功能异常
+com.android.wifi.resources	WiFi 资源	冻结后 WiFi 相关界面异常
+com.android.wifi.dialog	WiFi 对话框	冻结后 WiFi 相关界面异常
+com.android.bluetooth	蓝牙	冻结后蓝牙不可用
+com.android.calculator2	计算器	冻结后无计算器
+com.android.cameraextensions	相机扩展	冻结后相机部分功能失效
+com.android.captiveportallogin	公共WiFi认证	冻结后部分公共WiFi无法登录
+com.android.cellbroadcastreceiver	小区广播接收	冻结后收不到紧急警报
+com.android.cellbroadcastservice	小区广播服务	冻结后收不到紧急警报
+com.android.contacts	通讯录	冻结后无法查看/同步联系人
+com.android.deskclock	时钟/闹钟	冻结后闹钟失效
+com.android.devicelockcontroller	设备锁控制	冻结后可能影响锁屏
+com.android.dialer	拨号	冻结后无法拨号
+com.android.documentsui	文件选择器	冻结后无法选择文件
+com.android.dreams.basic	屏保	冻结后无屏保
+com.android.emergency	紧急呼叫	冻结后紧急呼叫失效
+com.android.gallery3d	图库	冻结后无法查看图片
+com.android.imsserviceentitlement	IMS 权益	冻结后 VoLTE/WiFi 通话异常
+com.android.inputmethod.latin	系统键盘	冻结后无法打字（若无第三方输入法）
+com.android.launcher3	桌面	冻结后回桌面异常/黑屏
+com.android.messaging	短信	冻结后无法收发短信
+com.android.mms.service	彩信服务	冻结后彩信异常
+com.android.mtp	MTP 传输	冻结后电脑无法识别手机存储
+com.android.nfc	NFC	冻结后 NFC 不可用
+com.android.ons	ONS 服务	冻结后部分网络功能异常
+com.android.photopicker	图片选择器	冻结后部分应用无法选图
+com.android.printservice.recommendation	打印推荐	冻结后无打印推荐
+com.android.printspooler	打印服务	冻结后无法打印
+com.android.providers.calendar	日历数据	冻结后日历失效
+com.android.providers.contacts	联系人数据	冻结后联系人消失
+com.android.providers.downloads	下载管理器	冻结后无法下载
+com.android.providers.downloads.ui	下载界面	冻结后无下载界面
+com.android.providers.media	媒体库	冻结后图库/铃声索引异常
+com.android.simappdialog	SIM 应用对话框	冻结后 SIM 工具异常
+com.android.smspush	短信推送	冻结后短信推送异常
+com.android.soundpicker	铃声选择	冻结后无法选择铃声
+com.android.statementservice	应用声明	冻结后部分应用跳转异常
+com.android.stk	SIM 卡工具	冻结后 SIM 卡应用不可用
+com.android.storagemanager	存储管理	冻结后存储空间管理异常
+com.android.vpndialogs	VPN 对话框	冻结后 VPN 确认框异常
+com.android.wallpaper	壁纸	冻结后无法换壁纸
+com.android.wallpaperbackup	壁纸备份	冻结后壁纸不随备份
+com.android.webview	网页内核	冻结后所有内嵌网页白屏
+org.lineageos.aperture	相机	冻结后无法拍照
+org.lineageos.audiofx	音效	冻结后音效失效
+org.lineageos.backgrounds	壁纸库	冻结后壁纸库不可用
+org.lineageos.camelot	Camelot 组件	冻结后相关功能异常
+org.lineageos.etar	日历	冻结后无日历
+org.lineageos.glimpse	拿起亮屏	冻结后无拿起亮屏
+org.lineageos.jelly	浏览器	冻结后无系统浏览器
+org.lineageos.lineageparts	高级设置	冻结后部分自定义设置失效
+org.lineageos.lineagesettings	设置扩展	冻结后部分设置项失效
+org.lineageos.profiles	情景模式	冻结后情景模式失效
+org.lineageos.recorder	录音机	冻结后无法录音
+org.lineageos.setupwizard	开机向导	冻结后重置时无开机向导
+org.lineageos.twelve	音乐	冻结后无音乐播放器
+org.lineageos.updater	系统更新	冻结后无法系统更新
+org.calyxos.backup.contacts	联系人备份	冻结后联系人备份失效
+com.stevesoltys.seedvault	备份服务	冻结后应用备份失效
+android.ext.services	系统扩展服务	部分系统通知/服务异常
+android.ext.shared	系统共享服务	部分系统共享功能异常
+com.android.DeviceAsWebcam	手机当电脑摄像头	手机摄像头功能不可用
+com.android.adservices.api	广告服务 API	依赖广告 ID 的应用异常
+com.android.apps.tag	NFC 标签读取	无法读取 NFC 标签
+com.android.appsearch.apk	应用搜索索引	全局搜索失效
+com.android.avatarpicker	头像选择器	无法选择头像
+com.android.backupconfirm	备份确认	恢复备份时确认异常
+com.android.bips	内置打印服务	部分打印功能失效
+com.android.bluetoothmidiservice	蓝牙 MIDI	蓝牙乐器不可用
+com.android.bookmarkprovider	书签同步	书签同步失效
+com.android.calllogbackup	通话记录备份	通话记录不随备份
+com.android.carrierconfig	运营商配置	移动网络/短信配置异常
+com.android.carrierdefaultapp	运营商默认应用	运营商服务异常
+com.android.cellbroadcastreceiver.module	小区广播模块	紧急警报模块异常
+com.android.certinstaller	证书安装	无法安装证书
+com.android.companiondevicemanager	配套设备管理	无法配对手表等设备
+com.android.credentialmanager	凭据管理器	密码自动填充失效
+com.android.cts.ctsshim	兼容性测试垫片	兼容性测试相关功能异常
+com.android.customization.themes	主题定制	主题切换异常
+com.android.devicediagnostics	设备诊断	诊断功能不可用
+com.android.dreams.phototable	照片屏保	照片屏保不可用
+com.android.dynsystem	动态系统(DSU)	无法临时启动系统镜像
+com.android.egg	系统彩蛋	无彩蛋(无害)
+com.android.externalstorage	外置存储访问	无法读取 SD 卡/外接存储
+com.android.federatedcompute.services	联邦计算服务	隐私相关计算异常
+com.android.health.connect.backuprestore	健康数据备份	健康数据不随备份
+com.android.healthconnect.controller	健康数据管理	健康应用数据异常
+com.android.hotspot2.osulogin	热点2.0登录	公共热点自动登录失效
+com.android.hotwordenrollment.okgoogle	语音助手注册	语音助手注册失效
+com.android.hotwordenrollment.xgoogle	语音注册扩展	语音助手相关异常
+com.android.htmlviewer	HTML 查看器	部分内嵌网页异常
+com.android.inputdevices	输入设备管理	外接键鼠/手柄异常
+com.android.localtransport	本地传输备份	本地备份传输异常
+com.android.location.fused	融合定位	部分应用定位不准
+com.android.managedprovisioning	企业设备管理	工作资料/企业策略异常
+com.android.networkstack.tethering	网络共享	热点/USB 共享失效
+com.android.ondevicepersonalization.services	设备端个性化	个性化功能失效
+com.android.pacprocessor	代理自动配置	PAC 代理失效
+com.android.providers.blockednumber	黑名单	拦截号码失效
+com.android.providers.contactkeys	联系人密钥	联系人加密异常
+com.android.providers.media.module	媒体库模块	媒体索引异常
+com.android.providers.userdictionary	用户词典	输入法用户词库失效
+com.android.proxyhandler	代理处理器	代理设置异常
+com.android.rkpdapp	远程密钥	部分密钥功能异常
+com.android.role.notes.enabled	应用角色标记	应用角色分配异常
+com.android.safetycenter.resources	安全中心资源	安全中心界面异常
+com.android.server.deviceconfig.resources	设备配置资源	系统配置读取异常
+com.android.settings.intelligence	设置搜索建议	设置搜索失效
+com.android.sharedstoragebackup	共享存储备份	共享存储备份失效
+com.android.systemui.accessibility.accessibilitymenu	无障碍菜单	无障碍菜单不可用
+com.android.systemui.plugin.globalactions.wallet	电源菜单钱包	电源菜单钱包失效
+com.android.theme.font.notoserifsource	系统字体	该字体不可用
+com.android.uwb.resources	超宽带资源	UWB 相关界面异常
+com.android.virtualmachine.res	虚拟机资源	虚拟机相关异常
+com.android.wallpaper.livepicker	动态壁纸选择	无法选动态壁纸
+com.android.wifi.resources.equuleus	本机 WiFi 资源	WiFi 设置界面异常
+com.android.wifi.resources.xiaomi_sdm845	平台 WiFi 资源	WiFi 相关异常
+com.google.android.apps.googlecamera.fishfood	谷歌相机测试	无影响(测试包)
+com.qti.dpmserviceapp	高通 DPM 服务	部分网络优化失效
+com.qualcomm.qcrilmsgtunnel	高通 RIL 隧道	短信/通话异常
+com.qualcomm.qti.cne	高通 CNE 服务	网络优化失效
+com.qualcomm.qti.poweroffalarm	关机闹钟	关机闹钟失效
+com.qualcomm.qti.telephonyservice	高通电话服务	通话功能异常
+com.qualcomm.qti.uceShimService	高通 UCE 垫片	RCS 相关异常
+com.qualcomm.timeservice	高通时间服务	网络时间同步异常
+com.qualcomm.wfd.service	无线投屏	投屏不可用
+com.tencent.soter.soterserver	腾讯 Soter 指纹支付	微信指纹支付失效
+lineageos.platform	LineageOS 平台库	系统自定义功能异常
+org.codeaurora.ims	IMS 通话	VoLTE/VoWiFi 异常
+org.ifaa.aidl.manager	指纹支付框架	指纹支付失效
+org.lineageos.aperture.frameworksbaseoverlay	相机框架覆盖	相机界面异常
+org.lineageos.glimpse.frameworksbaseoverlay	拿起亮屏覆盖	拿起亮屏功能异常
+org.lineageos.settings	设备专属设置	设备专属设置失效
+org.lineageos.settingsconfig	设置配置	设置初始化异常
+org.protonaosp.deviceconfig	ProtonAOSP 设备配置	设备配置异常
+vendor.qti.iwlan	高通 iWLAN	WiFi 通话异常

@@ -1,0 +1,6 @@
+id=appmgr
+name=NF应用管理模块
+version=1.14
+versionCode=15
+author=Nuan_Feng
+description=管理应用自启/后台/省电/冻结。页面在 webroot/：KernelSU/APatch 或 KsuWebUI 里直接点开；Magisk 裸装时点「操作」起本地网页（随机端口 + 一次性口令），关页面约 60 秒后自动退出，不常驻。1.14：应用名只跟随系统 label（AppLabel.dex 经 PackageManager 读取并缓存，取不到显示包名），移除手动改名、名称.txt 与首字色块头像保底（图标取不到留空占位）。保留 1.13 的不受电池优化控制、永久解锁与冻结模式三档迁移。
