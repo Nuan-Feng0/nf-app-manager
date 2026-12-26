@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">NF分身多开补丁</string>
+    <string name="xposed_desc">NF应用管理模块配套补丁（LSPosed/Xposed，作用域勾「系统框架」）：解除同一父用户的 Clone 分身数量限制；放行非当前用户在虚拟屏前台运行（用户白名单由 persist.sys.nf_hook.users 控制）。</string>
+</resources>

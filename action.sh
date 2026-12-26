@@ -20,10 +20,12 @@ MODDIR=$(cd "$MODDIR" 2>/dev/null && pwd)
 [ -n "$MODDIR" ] || MODDIR=/data/adb/modules/appmgr
 [ -f "$MODDIR/webroot/cgi-bin/api" ] || MODDIR=/data/adb/modules/appmgr
 RUN=${APP_RUN:-/data/local/tmp/appmgr}
+DATA=${APP_DATA:-/data/adb/appmgr}
 umask 077
 PIDF=$RUN/httpd.pid
 PORTF=$RUN/web.port
 TOKF=$RUN/token
+MON_CONF=$DATA/monitor.conf
 
 BB=""
 for b in /data/adb/magisk/busybox /data/adb/ksu/bin/busybox /data/adb/ap/bin/busybox; do
@@ -104,12 +106,28 @@ fi
 
 # 老 watchdog 先收掉，重新起一个（页面关闭后的自动回收由它负责）
 old_wd=$(cat "$RUN/watchdog.pid" 2>/dev/null)
-[ -n "$old_wd" ] && kill "$old_wd" 2>/dev/null
+if [ -n "$old_wd" ] && [ -r "/proc/$old_wd/cmdline" ]; then
+  kill "$old_wd" 2>/dev/null
+  sleep 0.1
+  [ -r "/proc/$old_wd/cmdline" ] && kill -9 "$old_wd" 2>/dev/null
+fi
 rm -f "$RUN/watchdog.pid" 2>/dev/null
-if command -v setsid >/dev/null 2>&1; then
-  setsid /system/bin/sh "$MODDIR/watchdog.sh" >/dev/null 2>&1 &
+# 看门狗可在「其它 → 运行与轮询回收」里停用（monitor.conf enabled=0）：停用时不起看门狗，页面关闭后不自动回收
+WD_EN=1
+if [ -r "$MON_CONF" ]; then
+  while IFS='=' read -r k v; do
+    [ "$k" = "enabled" ] && WD_EN=$v
+  done < "$MON_CONF" 2>/dev/null
+fi
+if [ "$WD_EN" = "0" ]; then
+  WD_NOTE="（看门狗已停用：关页后不会自动回收）"
 else
-  /system/bin/sh "$MODDIR/watchdog.sh" >/dev/null 2>&1 &
+  WD_NOTE="（关掉页面约 60 秒后服务自动退出）"
+  if command -v setsid >/dev/null 2>&1; then
+    setsid /system/bin/sh "$MODDIR/watchdog.sh" >/dev/null 2>&1 &
+  else
+    /system/bin/sh "$MODDIR/watchdog.sh" >/dev/null 2>&1 &
+  fi
 fi
 
 new_token
@@ -145,4 +163,4 @@ if [ -n "$IN_TERMUX_TEST" ]; then
 fi
 /system/bin/am start --user 0 -a android.intent.action.VIEW -d "$URL" \
   --activity-single-top --activity-clear-top --activity-exclude-from-recents >/dev/null 2>&1
-echo "已启动：http://127.0.0.1:$PORT/ （关掉页面约 60 秒后服务自动退出）"
+echo "已启动：http://127.0.0.1:$PORT/ $WD_NOTE"

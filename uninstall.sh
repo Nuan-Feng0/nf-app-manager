@@ -7,6 +7,7 @@ MODDIR=${0%/*}
 [ -f "$MODDIR/appmgr.sh" ] || MODDIR=/data/adb/modules/appmgr
 CHANGED=/data/adb/appmgr-changed
 RESTORE=/data/adb/service.d/zz-appmgr-restore.sh
+HOOK_CLEAN=/data/adb/service.d/zz-appmgr-hook-clean.sh
 A11Y=/data/adb/appmgr/a11y.bak
 A11Y_KEEP=/data/adb/appmgr-a11y.bak
 KEEP_TMP=/data/adb/appmgr-restore-keep.tmp
@@ -14,6 +15,31 @@ T=$(printf '\t')
 
 # 1. 收起页面服务与看守
 sh "$MODDIR/stop.sh" >/dev/null 2>&1
+
+# 1b. 释放模块分配的分身空间虚拟屏（overlay_display_devices 由本模块管理；不动用户/应用数据）
+if [ -f /data/adb/appmgr/spaces.disp ]; then
+  settings put global overlay_display_devices null >/dev/null 2>&1
+fi
+
+# 1c. 清理配套 Hook：卸载 APK「NF分身多开补丁」、清白名单属性与心跳文件
+#     卸载模块时系统处于早期启动阶段，pm 往往还没就绪 → 写 service.d 一次性脚本开机后兜底卸载
+pm uninstall com.nf.appmgr.hook >/dev/null 2>&1
+setprop persist.sys.nf_hook.users "" >/dev/null 2>&1
+rm -f /data/system/nf_hook.state 2>/dev/null
+mkdir -p /data/adb/service.d 2>/dev/null
+cat > "$HOOK_CLEAN" <<'EOS'
+#!/system/bin/sh
+# 一次性兜底脚本（appmgr 卸载时生成）：卸载配套 Hook APK「NF分身多开补丁」并清理状态，然后自删
+if [ -f /data/adb/modules/appmgr/appmgr.sh ]; then rm -f "$0"; exit 0; fi
+i=0
+while [ "$(getprop sys.boot_completed)" != "1" ] && [ "$i" -lt 90 ]; do sleep 2; i=$((i+1)); done
+pm uninstall com.nf.appmgr.hook >/dev/null 2>&1
+setprop persist.sys.nf_hook.users "" >/dev/null 2>&1
+rm -f /data/system/nf_hook.state 2>/dev/null
+rm -f "$0"
+EOS
+chown 0:0 "$HOOK_CLEAN" 2>/dev/null
+chmod 0755 "$HOOK_CLEAN" 2>/dev/null
 
 # 2. 立即还原本模块改过的项；失败的保留在 CHANGED 里，等下面交给开机兜底脚本
 if [ -s "$CHANGED" ]; then

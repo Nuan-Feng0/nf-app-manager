@@ -1,6 +1,6 @@
 id=appmgr
 name=NF应用管理模块
-version=1.14
-versionCode=15
+version=1.19
+versionCode=20
 author=Nuan_Feng
-description=管理应用自启/后台/省电/冻结。页面在 webroot/：KernelSU/APatch 或 KsuWebUI 里直接点开；Magisk 裸装时点「操作」起本地网页（随机端口 + 一次性口令），关页面约 60 秒后自动退出，不常驻。1.14：应用名只跟随系统 label（AppLabel.dex 经 PackageManager 读取并缓存，取不到显示包名），移除手动改名、名称.txt 与首字色块头像保底（图标取不到留空占位）。保留 1.13 的不受电池优化控制、永久解锁与冻结模式三档迁移。
+description=管理应用自启/后台/省电/冻结与分身空间。1.16 新增配套 Hook「NF分身多开补丁」（LSPosed/Xposed 模块，刷模块时自动装、卸载模块自动卸）：解除同父用户 Clone 数量限制、放行非当前用户前台运行；抽屉/其它页区分显示「LSPosed 已连接」与「Hook 已生效」。1.17 新建分身空间自动卸载新空间内带桌面入口的系统应用，耗时操作加加载遮罩防重复点击。1.18 主分身空间固定排在主空间下面，默认命名「主分身空间<user id>」，其它默认「分身空间<user id>」；启动应用改为自由窗口（悬浮窗可触摸操作），不再创建虚拟屏。1.19 加载优化：首屏合并 act=boot 与按需懒加载、列表缓存 600 秒 + 单包增量更新、spaces 短缓存减负、图标分批生成、行缓存、乐观更新、act=batch 多选批量操作、日志/说明按需、服务回收友好提示。页面在 webroot/：KernelSU/APatch 或 KsuWebUI 直接打开；Magisk 点「操作」起本地网页，关页面由 watchdog 自动回收，无常驻服务。

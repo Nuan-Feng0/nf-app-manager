@@ -12,19 +12,47 @@ ENGINE=$BASE/appmgr.sh
 MANAGERS="com.topjohnwu.magisk me.weishu.kernelsu me.bmax.apatch"
 
 umask 077
-mkdir -p "$RUN" "$DATA" 2>/dev/null
-chmod 700 "$RUN" "$DATA" 2>/dev/null
+[ -d "$RUN" ] || { mkdir -p "$RUN" 2>/dev/null; chmod 700 "$RUN" 2>/dev/null; }
+[ -d "$DATA" ] || { mkdir -p "$DATA" 2>/dev/null; chmod 700 "$DATA" 2>/dev/null; }
+
+# 优先 busybox awk（与 appmgr.sh 一致）
+BB_AWK=""
+for _bb in /data/adb/ksu/bin/busybox /data/adb/magisk/busybox /data/adb/ap/bin/busybox; do
+  [ -x "$_bb" ] && { BB_AWK="$_bb awk"; break; }
+done
+[ -n "$BB_AWK" ] || BB_AWK=awk
 
 QS="$QUERY_STRING"
 [ -z "$QS" ] && QS="$2"
 want_plain=0
 [ "$1" = "--plain" ] && want_plain=1
 
-param() { printf '%s\n' "$QS" | tr '&' '\n' | grep "^$1=" | head -1 | cut -d= -f2-; }
+# v1.19：纯 shell 解析查询参数（原来每条 param 要起 tr/grep/head/cut 4~5 个进程，约 100ms/条）
+param() {
+  _pn="$1"; _pq="$QS"; _v=""
+  while [ -n "$_pq" ]; do
+    _seg="${_pq%%&*}"
+    case "$_seg" in
+      "$_pn="*) _v="${_seg#*=}"; break ;;
+    esac
+    case "$_pq" in
+      *'&'*) _pq="${_pq#*&}" ;;
+      *) _pq="" ;;
+    esac
+  done
+  case "$_v" in
+    *%*|*+*)
+      _v=$(printf '%s' "$_v" | tr '+' ' ')
+      printf '%b' "$(printf '%s' "$_v" | sed 's/\\/\\\\/g; s/%/\\x/g')"
+      ;;
+    *) printf '%s' "$_v" ;;
+  esac
+}
 
 if [ "$want_plain" != "1" ]; then
   # 浏览器通道：一次性口令（action.sh 生成，写在 $RUN/token 600）。没生成口令时不做校验。
-  TK=$(cat "$RUN/token" 2>/dev/null)
+  TK=""
+  [ -r "$RUN/token" ] && read -r TK < "$RUN/token"
   if [ -n "$TK" ] && [ "$(param t)" != "$TK" ]; then
     printf 'Status: 403 Forbidden\r\nContent-Type: text/plain; charset=UTF-8\r\nCache-Control: no-store\r\n\r\nERR forbidden'
     exit 0
@@ -41,10 +69,25 @@ bump_cache() { rm -f "$RUN/cache.stamp" 2>/dev/null; }
 case "$act" in
   list)
     scope=$(param scope); [ -z "$scope" ] && scope=user
+    # force=1：手动刷新时强制重建缓存；普通加载走 600 秒长 TTL + 包列表签名检测
+    [ "$(param force)" = "1" ] && rm -f "$RUN/cache.stamp" 2>/dev/null
     case "$scope" in
-      system|risk|critical) sh "$ENGINE" list-sys "$scope" ;;
+      system|risk|critical|sysall) sh "$ENGINE" list-sys "$scope" ;;
       *) sh "$ENGINE" list ;;
     esac
+    ;;
+
+  boot)
+    # v1.19 首屏合并接口：一次返回 labels / changed / freezemode / 用户应用列表
+    [ "$(param force)" = "1" ] && rm -f "$RUN/cache.stamp" 2>/dev/null
+    printf '@@BOOT_LABELS\n'
+    cat "$DATA/labels.tsv" 2>/dev/null
+    printf '@@BOOT_CHANGED\n'
+    cat "$CHANGED" 2>/dev/null
+    printf '@@BOOT_FREEZE\n'
+    sh "$ENGINE" getfreezemode 2>/dev/null
+    printf '\n@@BOOT_LIST\n'
+    sh "$ENGINE" list
     ;;
 
   state)
@@ -55,25 +98,37 @@ case "$act" in
 
   icons)
     # 应用图标缓存：webroot/icons/<pkg>.png（app_process + bin/AppIcon.dex 取系统真实图标，缺哪个补哪个）
-    # 输出：已就绪的图标包名列表（每行一个包名，不带 .png）；页面只显示系统图标，取不到时留空占位
-    # 取不到图标的包记到 $RUN/icons.fail，之后不再重复试（页面点刷新带 recheck=1 时清空重试）
+    # v1.19：分批补齐（每轮最多 24 个，队列存 $RUN/icons.todo，完成后保留空占位 30 分钟），
+    #        输出已就绪包名列表 + 末尾 #more 表示还有下一批，避免首次一次性阻塞数秒
     ICONS=$WWW/icons
     ICON_DEX=$BASE/bin/AppIcon.dex
     BAD=$RUN/icons.fail
+    TODO=$RUN/icons.todo
+    ICON_BATCH=24
     mkdir -p "$ICONS" 2>/dev/null
     chmod 755 "$ICONS" 2>/dev/null
-    [ "$(param recheck)" = "1" ] && rm -f "$BAD"
+    if [ "$(param recheck)" = "1" ]; then rm -f "$BAD" "$TODO" 2>/dev/null; fi
     if [ -f "$ICON_DEX" ]; then
-      READY=$RUN/icons.ready
-      ls "$ICONS" 2>/dev/null > "$READY"
-      need=$(pm list packages 2>/dev/null | sed 's/^package://' | awk -v ready="$READY" -v bad="$BAD" '
-        BEGIN {
-          while ((getline l < ready) > 0) { sub(/\.png$/, "", l); R[l] = 1 }
-          while ((getline l < bad) > 0) { B[l] = 1 }
-        }
-        NF && !($0 in R) && !($0 in B) { printf "%s ", $0 }')
-      rm -f "$READY"
-      if [ -n "$need" ]; then
+      # 占位超过 1800 秒自动重新扫描包列表（新装应用无需手动刷新也能补图标）
+      if [ -f "$TODO" ]; then
+        _itm=$(stat -c %Y "$TODO" 2>/dev/null); _inow=$(date +%s)
+        if [ -n "$_itm" ] && [ $((_inow - _itm)) -gt 1800 ]; then rm -f "$TODO" 2>/dev/null; fi
+      fi
+      if [ ! -f "$TODO" ]; then
+        READY=$RUN/icons.ready
+        ls "$ICONS" 2>/dev/null > "$READY"
+        pm list packages 2>/dev/null | sed 's/^package://' | awk -v ready="$READY" -v bad="$BAD" '
+          BEGIN {
+            while ((getline l < ready) > 0) { sub(/\.png$/, "", l); R[l] = 1 }
+            while ((getline l < bad) > 0) { B[l] = 1 }
+          }
+          NF && !($0 in R) && !($0 in B) { print }' > "$TODO.tmp" 2>/dev/null
+        mv -f "$TODO.tmp" "$TODO" 2>/dev/null
+        rm -f "$READY"
+      fi
+      if [ -s "$TODO" ]; then
+        need=$(head -n "$ICON_BATCH" "$TODO" 2>/dev/null | tr '\n' ' ')
+        $BB_AWK -v n="$ICON_BATCH" 'NR > n' "$TODO" > "$TODO.next" 2>/dev/null && mv -f "$TODO.next" "$TODO" 2>/dev/null
         OUT=$RUN/icons.out
         APP=$(command -v app_process 2>/dev/null)
         [ -n "$APP" ] || APP=/system/bin/app_process
@@ -85,6 +140,7 @@ case "$act" in
       fi
     fi
     ls "$ICONS" 2>/dev/null | sed -n 's/\.png$//p'
+    if [ -f "$TODO" ] && [ -s "$TODO" ]; then echo '#more'; fi
     ;;
 
   labels)
@@ -129,8 +185,12 @@ case "$act" in
     ;;
 
   log)
-    # 操作日志最近 200 条（超过约 200 KB 引擎会自动截断只留后 100 KB）
-    [ -s "$DATA/appmgr.log" ] && tail -n 200 "$DATA/appmgr.log" 2>/dev/null
+    # 操作日志：默认最近 200 条；n=40 等可只取尾部若干条（页面首屏懒加载，点「加载更早」再取全量）
+    logn=$(param n)
+    case "$logn" in ''|*[!0-9]*) logn=200 ;; esac
+    [ "$logn" -gt 200 ] && logn=200
+    [ "$logn" -lt 1 ] && logn=1
+    [ -s "$DATA/appmgr.log" ] && tail -n "$logn" "$DATA/appmgr.log" 2>/dev/null
     ;;
 
   clearlog)
@@ -188,6 +248,107 @@ case "$act" in
     echo ok
     ;;
 
+  modulestate)
+    # v1.19：结果缓存 15 秒（/proc 扫描较重，且平时不需要毫秒级实时）
+    MC=$RUN/modulestate.cache
+    mnow=$(date +%s); mmt=$(stat -c %Y "$MC" 2>/dev/null)
+    if [ -s "$MC" ] && [ -n "$mmt" ] && [ $((mnow - mmt)) -lt 15 ] && [ $((mnow - mmt)) -ge 0 ]; then
+      cat "$MC" 2>/dev/null
+    else
+      sh "$ENGINE" modulestate > "$MC.tmp" 2>/dev/null
+      mv -f "$MC.tmp" "$MC" 2>/dev/null
+      cat "$MC" 2>/dev/null
+    fi
+    ;;
+
+  monitor)
+    vals=$(sh "$ENGINE" monitor)
+    httpd_alive=0
+    hp=$(cat "$RUN/httpd.pid" 2>/dev/null)
+    if [ -n "$hp" ] && [ -r "/proc/$hp/cmdline" ]; then
+      hc=""; read -r hc 2>/dev/null < "/proc/$hp/cmdline"
+      case "$hc" in *httpd*appmgr*) httpd_alive=1 ;; esac
+    fi
+    wd_alive=0
+    wp=$(cat "$RUN/watchdog.pid" 2>/dev/null)
+    if [ -n "$wp" ] && [ -r "/proc/$wp/cmdline" ]; then
+      wc=""; read -r wc 2>/dev/null < "/proc/$wp/cmdline"
+      case "$wc" in *watchdog.sh*) wd_alive=1 ;; esac
+    fi
+    st=stopped
+    [ "$httpd_alive" = "1" ] && st=run
+    printf '%s\t%s\t%s\t%s\n' "$st" "$vals" "$httpd_alive" "$wd_alive"
+    ;;
+
+  setmonitor)
+    en=$(param enabled); poll=$(param poll); wd=$(param watchdog); idle=$(param idle)
+    out=$(sh "$ENGINE" setmonitor "$en" "$poll" "$wd" "$idle")
+    case "$out" in
+      ok*)
+        # 保存后立即让参数对当前网页服务生效：启用且 httpd 在跑但没有看门狗就拉起；停用就收掉看门狗
+        hp=$(cat "$RUN/httpd.pid" 2>/dev/null)
+        hr=0
+        if [ -n "$hp" ] && [ -r "/proc/$hp/cmdline" ]; then
+          hc=""; read -r hc 2>/dev/null < "/proc/$hp/cmdline"
+          case "$hc" in *httpd*appmgr*) hr=1 ;; esac
+        fi
+        wp=$(cat "$RUN/watchdog.pid" 2>/dev/null)
+        wr=0
+        if [ -n "$wp" ] && [ -r "/proc/$wp/cmdline" ]; then
+          wc=""; read -r wc 2>/dev/null < "/proc/$wp/cmdline"
+          case "$wc" in *watchdog.sh*) wr=1 ;; esac
+        fi
+        if [ "$en" = "1" ]; then
+          if [ "$hr" = "1" ] && [ "$wr" != "1" ]; then
+            if command -v setsid >/dev/null 2>&1; then
+              setsid /system/bin/sh "$BASE/watchdog.sh" </dev/null >/dev/null 2>&1 &
+            else
+              /system/bin/sh "$BASE/watchdog.sh" </dev/null >/dev/null 2>&1 &
+            fi
+          fi
+        else
+          if [ "$wr" = "1" ]; then
+            kill "$wp" 2>/dev/null
+            sleep 0.2
+            [ -r "/proc/$wp/cmdline" ] && kill -9 "$wp" 2>/dev/null
+            rm -f "$RUN/watchdog.pid" 2>/dev/null
+          fi
+        fi
+        ;;
+    esac
+    echo "$out"
+    ;;
+
+  spaces)
+    sh "$ENGINE" spaces "$(param recheck)"
+    ;;
+
+  spaceop)
+    op=$(param op); uid=$(param uid); pkg=$(param pkg); name=$(param name); typ=$(param type); pkgs=$(param pkgs)
+    # v1.19：空间操作不再整份作废应用缓存（spaces 自己的用户包列表缓存由引擎精确失效）
+    case "$op" in
+      create)
+        sh "$ENGINE" space-create "$name" "$typ" "$pkgs"
+        ;;
+      rename)
+        case "$uid" in ''|*[!0-9]*) echo "ERR bad uid"; exit 0 ;; esac
+        sh "$ENGINE" space-rename "$uid" "$name"
+        ;;
+      delete|start|stop)
+        case "$uid" in ''|*[!0-9]*) echo "ERR bad uid"; exit 0 ;; esac
+        sh "$ENGINE" "space-$op" "$uid"
+        ;;
+      app-install|app-uninstall|app-start|app-stop)
+        case "$uid" in ''|*[!0-9]*) echo "ERR bad uid"; exit 0 ;; esac
+        case "$pkg" in ''|*[!A-Za-z0-9._]*) echo "ERR bad package"; exit 0 ;; esac
+        sh "$ENGINE" "space-$op" "$uid" "$pkg"
+        ;;
+      *)
+        echo "ERR unknown spaceop"
+        ;;
+    esac
+    ;;
+
   bye)
     touch "$RUN/.bye"
     echo "bye"
@@ -227,7 +388,36 @@ case "$act" in
       *)           echo "ERR bad action"; exit 0 ;;
     esac
     sh "$ENGINE" "$action" "$pkg" "$v"
-    bump_cache
+    # v1.19：单包操作后由引擎只更新对应缓存行，不再 bump_cache 整份冷重建
+    ;;
+
+  batch)
+    # v1.19 批量操作：op=boot|bg|bucket|freeze|wl, value=0/1 或档位, pkgs=逗号分隔包名
+    # 输出：成功项的状态块（@@BEGIN pkg ... @@END）+ 失败行 @@FAIL<TAB>pkg<TAB>原因
+    bop=$(param op); bval=$(param value); bpkgs=$(param pkgs)
+    case "$bop" in
+      boot|freeze|wl) case "$bval" in 0|1) ;; *) echo "ERR bad value"; exit 0 ;; esac; [ "$bval" = "1" ] && bv=on || bv=off ;;
+      bg) case "$bval" in 0|1) ;; *) echo "ERR bad value"; exit 0 ;; esac; [ "$bval" = "1" ] && bv=allow || bv=restrict ;;
+      bucket) case "$bval" in 5|10|20|30|40|45|50) bv=$bval ;; *) echo "ERR bad value"; exit 0 ;; esac ;;
+      *) echo "ERR bad action"; exit 0 ;;
+    esac
+    [ -n "$bpkgs" ] || { echo "ERR empty pkgs"; exit 0; }
+    _bifs=$IFS; IFS=','
+    for bp in $bpkgs; do
+      case "$bp" in ''|*[!A-Za-z0-9._]*) printf '@@FAIL\t%s\t%s\n' "$bp" "bad package"; continue ;; esac
+      if [ "$bop" = "freeze" ]; then
+        case "$bp" in
+          com.topjohnwu.magisk|me.weishu.kernelsu|me.bmax.apatch)
+            printf '@@FAIL\t%s\t%s\n' "$bp" "管理器不可冻结（否则没有模块入口）"; continue ;;
+        esac
+      fi
+      bout=$(sh "$ENGINE" "$bop" "$bp" "$bv" 2>&1)
+      case "$bout" in
+        @@BEGIN*) printf '%s\n' "$bout" ;;
+        *) bmsg=$(printf '%s\n' "$bout" | head -1); printf '@@FAIL\t%s\t%s\n' "$bp" "${bmsg:-操作失败}" ;;
+      esac
+    done
+    IFS=$_bifs
     ;;
 
   *)
